@@ -39,6 +39,7 @@ before it. the **client** track runs beside it, when a session is free.
 | 4.1  | client | the numbers on the wire: positions, tunables, the manifest | -    |        |
 | 4.2  | client | fog of war v1 - traffic by system                 | -             |        |
 | 4.9  | client | who wrote it, the ship's skin                     | -             |        |
+| 4.10 | client | a fit preview by hull, for the wiki               | -             |        |
 | 4.3  | game   | the gravity well                                  | -             |        |
 | 4.4  | game   | an agent player                                   | 4.2           |        |
 | 4.5  | game   | the hauling classes                               | -             |        |
@@ -99,6 +100,23 @@ touches `apps/gateway` (queries, feed). no new service.
 
 touches `apps/gateway` (the message row, the traffic), ship-service (the
 skin).
+
+
+### step 4.10 - a fit preview by hull, for the wiki
+
+the wiki's fleet page fits modules to a hull and shows the stats. the
+stats come from the server: `POST /api/ship/:sid/modules/preview` needs
+a real ship and its fit. the wiki has no ship.
+
+- **the preview by hull.** a read: a hull id and a list of (slot, gid)
+  in, the stats and the cost of each module out, and the reason a fit
+  fails. no ship, no session state. the same math as the ship preview,
+  so the 2 never differ.
+
+touches ship-service (the stat math, shared with the ship preview) and
+`apps/gateway` (the route).
+
+the client cards: [wiki view](https://trello.com/c/ePotkOJ7).
 
 
 ### step 4.3 - the gravity well
@@ -354,6 +372,15 @@ open the game to other players move here, as they were written:
   tunables with a `tunables.changed` event, the admin ops (credit a
   wallet, restock a station). open call: a page in the frontend, or its
   own app.
+- **the wiki without a login**: the wiki opens to a visitor, not only
+  to a player. it needs the universe without a session: a public read,
+  cached. the user, 2026-10-31: in phase 4 the wiki needs a login.
+- **the wiki's automation, a plan only**: the wiki pages come from the
+  `.md` specs and the content data, not by hand. the output is a plan:
+  the sources (`docs/game.md`, the universe, the hyg data, sam's
+  frames), the build step (a script, or a vite plugin), and what a spec
+  needs so a page reads well. no code. the wiki's manual pages come
+  first, in the client.
 - **spike: one schema for the wire**: protobuf at the edge, json schema
   from `@theseus/contracts`, or 2 copies and a test. measure first: the
   bytes per route after 4.2, the lines of duplicate validation. the
