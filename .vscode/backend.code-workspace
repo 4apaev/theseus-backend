@@ -34,11 +34,11 @@
 
     "settings": {
         "files.exclude": {
-            ".git"        : true,
-            ".github"     : true,
-            ".idea"       : true,
-            ".logs"       : true,
-            ".reports"    : true,
+            // ".git"        : true,
+            // ".github"     : true,
+            // ".idea"       : true,
+            // ".logs"       : true,
+            // ".reports"    : true,
             "node_modules": true,
         },
         // "explorer.excludeGitIgnore": true,
