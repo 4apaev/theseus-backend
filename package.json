@@ -48,6 +48,9 @@
         "stop"          : "bash scripts/stop.sh",
         "restart"       : "bash scripts/reboot.sh",
 
+        "down"          : "npm stop; npm run infra:down",
+        "up"            : "npm run infra:up; npm start",
+
         "infra:up"      : "docker compose -f infra/docker-compose.yml up -d",
         "infra:down"    : "docker compose -f infra/docker-compose.yml down",
         "infra:logs"    : "docker compose -f infra/docker-compose.yml logs -f",
@@ -69,10 +72,10 @@
         "garage": "github:4apaev/garage"
     },
     "devDependencies": {
-        "typescript" : "^7.0.2",
-        "globals"    : "^17.13.0",
-        "eslint"     : "^10.13.0",
+        "typescript" : "^7.1.2",
+        "globals"    : "^17.15.1",
+        "eslint"     : "^10.17.0",
         "@eslint/js" : "^10.0.1",
-        "@types/node": "^26.6.5"
+        "@types/node": "^26.6.12"
     }
 }
