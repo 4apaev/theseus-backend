@@ -71,7 +71,7 @@
   persisted. no match never demotes - an env change alone can't strip an
   existing admin
 - `role` rides in `player.login.succeeded.v1`'s payload - the gateway
-  signs it into the JWT from there. design: [permissions.md](../../docs/permissions.md)
+  signs it into the JWT from there. design: [permissions.md](https://github.com/4apaev/theseus-game/blob/master/docs/permissions.md)
 
 ------------------------------------------------------------------------------------------------
 

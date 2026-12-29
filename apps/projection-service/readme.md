@@ -33,7 +33,7 @@
 - `006_trade_history.sql` : tid pk, gid, pid, sid, stid, quantity, price_*, side, created
 - `007_event_log.sql`     : eid pk, etype, payload jsonb, occurred, received - replay source for `scripts/rebuild.js`
 
-full column detail in [migrations/](./migrations/), schema overview in [docs/phase.1.md](../../docs/phase.1.md)
+full column detail in [migrations/](./migrations/), schema overview in [docs/phase.1.md](https://github.com/4apaev/theseus-game/blob/master/docs/old/phase.1.md)
 
 ------------------------------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@
 - players are pluggable: a module exports `turn(player, peers, stats)`
 - nothing here is a service - no schema, no kafka, no inbox/outbox
 
-see [docs/sim.md](../../docs/sim.md) for the agent plan and the token
+see [docs/sim.md](https://github.com/4apaev/theseus-game/blob/master/docs/sim.md) for the agent plan and the token
 costs, and [scripts/readme.md](../../scripts/readme.md) for the flags.
 
 

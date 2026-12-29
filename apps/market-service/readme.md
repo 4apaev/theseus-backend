@@ -1,7 +1,7 @@
 🎰 market-service
 ================================
 
-step `6` done - see [docs/phase.1.md](../../docs/phase.1.md), tracked in [docs/progress.md](../../docs/progress.md)
+step `6` done - see [docs/phase.1.md](https://github.com/4apaev/theseus-game/blob/master/docs/old/phase.1.md), tracked in [docs/progress.md](https://github.com/4apaev/theseus-game/blob/master/docs/old/progress.md)
 
 - owns `markets`, `station_inventory`, `cargo`, `trades` write models in pg schema `market`
 - handles 2 commands + 5 events (wallet continuation, ships mirror)

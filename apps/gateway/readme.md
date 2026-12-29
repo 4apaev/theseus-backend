@@ -1,7 +1,7 @@
 ⛩️ gateway
 ================================
 
-step `8` in [docs/phase.1.md](../../docs/phase.1.md)
+step `8` in [docs/phase.1.md](https://github.com/4apaev/theseus-game/blob/master/docs/old/phase.1.md)
 
 - http api + websocket gateway - the game's only client-facing surface
 - owns no write models - translates http → commands, reads projection read models
@@ -85,7 +85,7 @@ reply waiter and the websocket fanout.
 - command payloads validate against `@theseus/contracts` before publish - 400 on invalid
 - 202 responses carry `{ cmd, correlation_id }` - the eventual result arrives
   on the websocket with the same `correlation_id`
-- role design: [docs/permissions.md](../../docs/permissions.md)
+- role design: [docs/permissions.md](https://github.com/4apaev/theseus-game/blob/master/docs/permissions.md)
 
 ### websocket
 
