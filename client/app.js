@@ -1,4 +1,3 @@
-/* eslint-disable camelcase */
 import Sync from 'garage/sync'
 import { A, O, Is, each, Fail } from 'garage/util'
 

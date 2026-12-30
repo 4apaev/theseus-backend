@@ -1,4 +1,3 @@
-/* eslint-disable camelcase */
 import { Outbox        } from '@theseus/db'
 import { guid          } from '@theseus/util'
 import { createEmitter } from '@theseus/kafka'

@@ -7,6 +7,7 @@ export default defineConfig([
     {
         ignores: [
             'node_modules/**',
+            '.claude/**', // the worktrees hold copies of this repo
             './scripts/eslint.rules.js',
         ],
     },

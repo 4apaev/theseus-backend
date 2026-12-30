@@ -1,4 +1,3 @@
-/* eslint-disable camelcase */
 import { $ } from './dom.js'
 import { state, station, good, fittedAt } from './state.js'
 import { feedLine, mark } from './feed.js'

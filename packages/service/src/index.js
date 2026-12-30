@@ -1,5 +1,3 @@
-/* eslint-disable camelcase */
-
 import { fileURLToPath } from 'node:url'
 
 import {

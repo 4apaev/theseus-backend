@@ -1,9 +1,22 @@
 
+function glob() {
+    return Object.fromEntries(String.raw(...arguments).match(/\S+/g).map(k => [ k, 'readonly' ]))
+}
 
 export const globals = {
-    browser: {},
+    browser: glob`
+        clearTimeout
+        document
+        Headers
+        localStorage
+        location
+        Node
+        setInterval
+        setTimeout
+        WebSocket
+    `,
 
-    node: Object.fromEntries(`
+    node: glob`
         AbortController AbortSignal Buffer DOMException console global process
         structuredClone WebAssembly WebSocket queueMicrotask
         URL URLPattern URLSearchParams atob btoa TextDecoder TextEncoder
@@ -21,7 +34,7 @@ export const globals = {
         navigator Navigator
         setTimeout clearTimeout setInterval clearInterval setImmediate clearImmediate
         crypto Crypto CryptoKey SubtleCrypto
-    `.match(/\S+/g).map(k => [ k, 'readonly' ]))
+    `
 }
 
 export const rules = {
@@ -158,4 +171,22 @@ export const rules = {
     // ---------------------------------------------------------------------------------------------------------
     'key-spacing'                : [ 0, { align: 'colon', afterColon : !0, beforeColon     : !1 }],
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

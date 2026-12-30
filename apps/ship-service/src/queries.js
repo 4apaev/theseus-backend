@@ -1,5 +1,3 @@
-/* eslint-disable camelcase */
-
 export async function renameShip(client, sid, pid, name) {
     const { rows: [ row ] } = await client.query(`
         UPDATE ships

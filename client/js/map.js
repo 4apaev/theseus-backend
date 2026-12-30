@@ -1,4 +1,3 @@
-/* eslint-disable camelcase */
 import { state } from './state.js'
 import { drawnShips, dockedAt } from './traffic.js'
 import {

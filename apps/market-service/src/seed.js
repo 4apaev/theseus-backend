@@ -1,5 +1,3 @@
-/* eslint-disable camelcase */
-
 import { Outbox           } from '@theseus/db'
 import { createEmitter    } from '@theseus/kafka'
 import { eventTree as EVT } from '@theseus/contracts'
