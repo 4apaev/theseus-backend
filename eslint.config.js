@@ -1,8 +1,7 @@
-import gb               from 'globals'
 import js               from '@eslint/js'
 import { defineConfig } from 'eslint/config'
 
-import rules from './scripts/eslint.rules.js'
+import { rules, globals } from './scripts/eslint.rules.js'
 
 export default defineConfig([
     {
@@ -22,7 +21,7 @@ export default defineConfig([
             'test/**/*.js',
         ],
         languageOptions: {
-            globals: gb.node
+            globals: globals.node
         },
     },
     {
@@ -33,7 +32,7 @@ export default defineConfig([
             'client/**/*.js',
         ],
         languageOptions: {
-            globals: gb.browser
+            globals: globals.browser
         },
     },
 ])

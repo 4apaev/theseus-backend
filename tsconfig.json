@@ -25,7 +25,6 @@
         "module"                           : "NodeNext",
         "moduleResolution"                 : "NodeNext",
         "forceConsistentCasingInFileNames" : true,
-        "esModuleInterop"                  : true,
         "declaration"                      : true,
         "allowJs"                          : true,
         "pretty"                           : true,

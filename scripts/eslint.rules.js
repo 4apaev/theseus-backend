@@ -1,6 +1,30 @@
 
 
-export default {
+export const globals = {
+    browser: {},
+
+    node: Object.fromEntries(`
+        AbortController AbortSignal Buffer DOMException console global process
+        structuredClone WebAssembly WebSocket queueMicrotask
+        URL URLPattern URLSearchParams atob btoa TextDecoder TextEncoder
+        fetch Headers Request Response Blob File FormData
+        BroadcastChannel MessageChannel MessagePort
+        CloseEvent CustomEvent ErrorEvent Event EventTarget MessageEvent
+        ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest
+        ReadableStreamDefaultReader ReadableStreamDefaultController
+        ReadableByteStreamController WritableStream WritableStreamDefaultController
+        WritableStreamDefaultWriter TransformStream TransformStreamDefaultController
+        TextDecoderStream TextEncoderStream CompressionStream DecompressionStream
+        CountQueuingStrategy ByteLengthQueuingStrategy
+        performance Performance PerformanceEntry PerformanceMark PerformanceMeasure
+        PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming
+        navigator Navigator
+        setTimeout clearTimeout setInterval clearInterval setImmediate clearImmediate
+        crypto Crypto CryptoKey SubtleCrypto
+    `.match(/\S+/g).map(k => [ k, 'readonly' ]))
+}
+
+export const rules = {
     'no-cond-assign'        :   0,
     'class-methods-use-this':   0,
     'max-statements'        : [ 0, 10 ],

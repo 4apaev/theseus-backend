@@ -72,8 +72,6 @@
         "garage": "github:4apaev/garage"
     },
     "devDependencies": {
-        "typescript" : "^7.1.2",
-        "globals"    : "^17.15.1",
         "eslint"     : "^10.17.0",
         "@eslint/js" : "^10.0.1",
         "@types/node": "^26.6.12"
