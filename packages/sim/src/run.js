@@ -11,8 +11,11 @@ import { DB } from '@theseus/db'
 
 import { Stats  } from './stats.js'
 import { sweep  } from './cleanup.js'
-import { Player } from './player.js'
+import { Scout  } from './scout.js'
+import { Model  } from './model.js'
+import { Pilot  } from './players/pilot.js'
 import { report } from './report.js'
+import { Player, REPLY_TIMEOUT } from './player.js'
 
 import * as dice from './players/dice.js'
 
@@ -22,19 +25,21 @@ import * as dice from './players/dice.js'
         npm run sim -- --players 30 --minutes 10 --seed 42
 
     every player registers, opens the websocket feed, then plays until
-    the clock runs out. the brain is a player module, dice by default.
+    the clock runs out. a brain is a player module. `--pilots` of the
+    players think with a local model, and the dice play the rest.
     the report separates what the sim asked for from what the game
     answered, because the ask is a weight in players/ and the answer is
     the game itself.
 */
-
-const REPLY_TIMEOUT = 15_000
 
 export function parseArgs(argv = process.argv.slice(2)) {
     const { values: v } = parse({
         args   : argv,
         options: {
             players: { short: 'p', type: 'string', default: '10' },
+            pilots : { type: 'string', default: '0' },
+            model  : { type: 'string', default: 'qwen' },
+            llm    : { type: 'string', default: 'http://127.0.0.1:8090' },
             minutes: { short: 'm', type: 'string', default: '2' },
             seed   : { short: 's', type: 'string' },
             base   : { type: 'string', default: `http://127.0.0.1:${ readEnv('GATEWAY_PORT', 3000) }` },
@@ -49,6 +54,9 @@ export function parseArgs(argv = process.argv.slice(2)) {
     })
     return {
         players: +v.players,
+        pilots : +v.pilots,
+        model  : v.model,
+        llm    : v.llm,
         minutes: +v.minutes,
         seed   : +(v.seed ?? Date.now() % 1e6),
         base   : v.base,
@@ -107,11 +115,29 @@ export function prng(seed) {
     }
 }
 
-export async function run(opt = parseArgs(), brain = dice) {
+// the pilots come first, the dice fill the rest
+function brains({ players, pilots, model, llm }) {
+    const pilot = pilots && new Pilot(new Model(model, llm), new Scout)
+    return A.fill(players, i => i < pilots ? pilot : dice)
+}
+
+/*  every player has its own loop. a model thinks for seconds, and a
+    slow player must not hold the others.  */
+async function play(p, peers, stats, until) {
+    let turns = 0
+    for (; Date.now() < until; turns++) {
+        await p.brain.turn(p, peers, stats)
+        await sleep(200 + p.rand() * 300)
+    }
+    return turns
+}
+
+export async function run(opt = parseArgs(), cast = brains(opt)) {
     const stats = new Stats
-    const rand  = prng(opt.seed)
 
     O.keys(opt.tune ?? {}).length && await retune(opt.tune)
+
+    for (const brain of new Set(cast)) await brain.ready?.()
 
     const clock = tempo(opt.tune)
     const stamp = Date.now()
@@ -121,8 +147,9 @@ export async function run(opt = parseArgs(), brain = dice) {
     Sync.base = opt.base
     Sync.head = new Headers({ 'content-type': 'application/json' })
 
-    const peers = A.fill(opt.players, i =>
-        new Player(`sim_${ opt.seed }_${ i }`, opt.base, stats, prng(opt.seed + i + 1)))
+    const peers = cast.map((brain, i) => O.assign(
+        new Player(`sim_${ opt.seed }_${ brain.name }_${ i }`, opt.base, stats, prng(opt.seed + i + 1)),
+        { brain }))
 
     console.log('sim ⋮ %d players, %d min, seed %d', opt.players, opt.minutes, opt.seed)
 
@@ -134,21 +161,16 @@ export async function run(opt = parseArgs(), brain = dice) {
 
     // check if `util/now` can be used
     const until = Date.now() + opt.minutes * 60_000
-    let ticks = 0
-
-    while (Date.now() < until) {
-        await Promise.all(peers.map(p => brain.turn(p, peers, stats)))
-        ticks++
-        await sleep(200 + rand() * 300)
-    }
+    const turns = (await Promise.all(peers.map(p => play(p, peers, stats, until))))
+        .reduce((n, x) => n + x, 0)
 
     // a command with no event is the interesting failure, so wait once
     await sleep(REPLY_TIMEOUT)
     stats.timeouts = peers.reduce((n, p) => n + p.pending.size, 0)
     peers.forEach(p => p.close())
 
-    console.log('sim ⋮ %d ticks, %d requests', ticks, stats.http.length)
-    const out = await report(stats, { ...opt, ticks, stamp, clock, ranMs: opt.minutes * 60_000 })
+    console.log('sim ⋮ %d turns, %d requests', turns, stats.http.length)
+    const out = await report(stats, { ...opt, turns, stamp, clock, ranMs: opt.minutes * 60_000 })
 
     /*  the report already holds the numbers, so the rows can go. it
         sweeps this run's own handles, never another run's.  */

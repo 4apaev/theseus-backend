@@ -1,6 +1,6 @@
 import Sync from 'garage/sync'
 
-import { O, Is, echo, sleep } from '@theseus/util'
+import { O, Is, echo, sleep, waitFor } from '@theseus/util'
 
 /*
     one player's transport: http through Sync, the websocket feed, and
@@ -8,21 +8,29 @@ import { O, Is, echo, sleep } from '@theseus/util'
     strategy - that lives in players/.
 */
 
+// a ship in transit arrives on its own clock. check it, but not every turn
+const TRANSIT_POLL = 2000
+
+export const REPLY_TIMEOUT = 15_000
+
 /**
  * @typedef {{ cmd: string, action: string, sent: number }} Pending
  */
 
 export class Player {
+
+    token   = ''
+    stale   = true
+    polled  = 0
+    pending = /** @type { Map<string, Pending>  } */ (new Map)
+    heard   = /** @type { Map<string, object[]> } */ (new Map)
+    ship    = /** @type { any } */ (void 0)
+
     constructor(handle, base, stats, rand) {
         this.handle = handle
         this.base   = base
         this.stats  = stats
         this.rand   = rand
-        this.pending = /** @type { Map<string, Pending> } */ (new Map)
-        this.ship = void 0
-        this.token = ''
-        this.stale = true
-        this.polled = 0
     }
 
     /*  Sync rejects on any non-2xx, and echo settles both sides, so one
@@ -63,6 +71,8 @@ export class Player {
     }
 
     settle(e) {
+        this.heard.get(e.correlation_id)?.push(e)
+
         const p = this.pending.get(e.correlation_id)
         if (!p) return
 
@@ -77,9 +87,36 @@ export class Player {
         && this.pending.set(body.correlation_id, { cmd: body.cmd, action, sent: performance.now() })
     }
 
+    /**
+     * sends a command and waits for the event that ends it. a trade
+     * moves the wallet first, so its first event is not its last.
+     *
+     * @param  {string} action
+     * @param  {string} path
+     * @param  {object} body
+     * @param  {RegExp} ends - the event types that end it
+     * @return {Promise<{ event_type: string, payload: any } | undefined>} nothing, when no event came in time
+     */
+    async command(action, path, body, ends) {
+        const rs = await this.req('POST', path, body)
+        const id = rs.body.correlation_id
+        if (!id) return
+
+        const heard = []
+        this.heard.set(id, heard)
+        this.track(action, rs.body)
+        await waitFor(() => heard.some(e => ends.test(e.event_type)), REPLY_TIMEOUT).catch(echo.nil)
+        this.heard.delete(id)
+        return heard.find(e => ends.test(e.event_type))
+    }
+
     /*  a real client re-reads after an event, not before every click.
         a poll per action buries the game's own traffic in the mix  */
     async hydrate() {
+        this.ship?.status !== 'docked'
+        && Date.now() - this.polled > TRANSIT_POLL
+        && (this.stale = true)
+
         if (!this.stale && this.ship) return this.ship
 
         const { body } = await this.req('GET', '/api/ship')

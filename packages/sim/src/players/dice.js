@@ -7,16 +7,17 @@ import { O, each } from '@theseus/util'
     loses the spread on every round trip. that is the reason for an agent
     player - same harness, a different turn().
 
-    a player module exports turn(player, peers, stats).
+    a player module exports its name and turn(player, peers, stats).
 */
 
 // every commodity the seed carries, so new goods join the run on their own
 const GOODS = new Set(O.keys(universeData.goods)
     .filter(gid => universeData.goods[ gid ].kind === 'commodity'))
 const DOCKED_ONLY = new Set([ 'buy', 'sell', 'travel', 'install', 'remove' ])
-const TRANSIT_POLL = 2000
 
 const links = universeData.routes
+
+export const name = 'dice'
 
 export const ACTIONS = {
     buy    : 30,
@@ -138,11 +139,6 @@ function choice(rand, list) {
 }
 
 export async function turn(p, peers, stats) {
-    // a ship in transit arrives on its own clock. check it, but not every turn
-    p.ship?.status !== 'docked'
-    && Date.now() - p.polled > TRANSIT_POLL
-    && (p.stale = true)
-
     await p.hydrate()
     if (!p.ship) return
 

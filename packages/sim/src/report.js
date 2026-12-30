@@ -88,7 +88,7 @@ export async function report(stats, opt) {
         const data = {
             run: {
                 seed: opt.seed, players: opt.players, minutes: opt.minutes,
-                ticks: opt.ticks, started: since,
+                turns: opt.turns, started: since,
             },
             clock: opt.clock,
             summary : summary({ http: stats.http, latency: stats.latency, events }),
@@ -96,6 +96,7 @@ export async function report(stats, opt) {
             asked   : stats.asked,
             answered: stats.answered,
             timeouts: stats.timeouts,
+            thoughts: stats.thoughts,
             events,
             rejects,
             tables,
@@ -143,8 +144,8 @@ function invariantRows(list) {
 }
 
 function stdout(d) {
-    console.log('\n══ sim %d ══ %d players, %d min, %d ticks',
-        d.run.seed, d.run.players, d.run.minutes, d.run.ticks)
+    console.log('\n══ sim %d ══ %d players, %d min, %d turns',
+        d.run.seed, d.run.players, d.run.minutes, d.run.turns)
     console.table([ d.summary ])
 
     /*  drift runs on the wall clock, travel runs on TIME_SCALE. only
@@ -209,7 +210,7 @@ function page(d) {
   th { color:var(--ink2); font-weight:400 }
   td.n { text-align:right; font-variant-numeric:tabular-nums }
 </style>
-<h1>SIM ${ d.run.seed } · ${ d.run.players } players · ${ d.run.minutes } min · ${ d.run.ticks } ticks</h1>
+<h1>SIM ${ d.run.seed } · ${ d.run.players } players · ${ d.run.minutes } min · ${ d.run.turns } turns</h1>
 <div class=card style="margin-bottom:24px">
   <span class=kpi>tempo</span>
   time_scale ${ d.clock.time_scale } ·

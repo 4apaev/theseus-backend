@@ -2,7 +2,8 @@
 ================================================
 
 - the load and data run, and the harness under it
-- players are pluggable: a module exports `turn(player, peers, stats)`
+- players are pluggable: a brain has a `name` and `turn(player, peers, stats)`
+- a pilot thinks with a local model, the dice are the control group
 - nothing here is a service - no schema, no kafka, no inbox/outbox
 
 see [docs/sim.md](https://github.com/4apaev/theseus-game/blob/master/docs/sim.md) for the agent plan and the token
@@ -13,9 +14,12 @@ costs, and [scripts/readme.md](../../scripts/readme.md) for the flags.
 
 | file | role |
 |------|------|
-| `run.js` | tempo, retune, the tick loop. `run(opt, brain)` |
+| `run.js` | tempo, retune, a loop per player. `run(opt, cast)`, a brain per player |
 | `player.js` | one player's transport: http through Sync, the websocket feed, pending commands |
 | `players/dice.js` | the weighted random brain |
+| `players/pilot.js` | the brain with a model: one pick is a whole haul - buy, fly, sell |
+| `scout.js` | the moves from a station, with their profit |
+| `model.js` | one question to a local model behind llama-server |
 | `stats.js` | every request, every command outcome |
 | `analytics.js` | read models over the event log and `market.trades` |
 | `invariants.js` | 10 rules as sql over final state |
@@ -39,8 +43,29 @@ seed, not one per run. `--out` moves them.
 ### three command lines
 
 ```bash
+# full cycle
+
+# Start the model server
+llama-server --port 8090 --cors-origins localhost --models-max 1 --models-preset ./models.ini
+
+# start the game
+npm run infra:up
+npm start
+
+# run 5 pilots and 5 dice for 5 minutes. The first pick is slow, because qwen loads then.
+npm run sim -- --players 10 --pilots 5 --minutes 10 --seed 7 --model qwen --clean
+
+# see reports
+open ./.reports/sim-7.html
+
+# see pilots thoughts
+jq -r '.thoughts[] | "\(.handle)  \(.at) → \(.to)  \(.units) \(.gid // "empty")  | \(.why)"' ./.reports/sim-7.json
+```
+
+```bash
 npm run sim                     # traffic + report + invariants
 npm run sim --  --clean         # and sweep this run's rows when the report is written
+npm run sim -- --players 10 --pilots 5 --model qwen   # 5 pilots think, 5 roll dice
 npm run sim:check               # invariants alone, against the database as it stands
 npm run sim:clean -- --dry      # count what a sweep would delete
 npm run sim:clean               # sweep every sim_ player

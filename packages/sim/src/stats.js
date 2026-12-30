@@ -8,6 +8,7 @@ export class Stats {
     answered = /** @type { Record<string, number> } */ ({})
     errors   = /** @type { object[] } */ ([])
     latency  = /** @type { { action: string, ms: number }[] } */ ([])
+    thoughts = /** @type { object[] } */ ([])
     timeouts = 0
 
     request(method, path, status, ms) {

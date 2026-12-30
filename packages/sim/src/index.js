@@ -22,4 +22,7 @@ export {
     failed,
 } from './invariants.js'
 
+export { Scout } from './scout.js'
+export { Model } from './model.js'
+export { Pilot } from './players/pilot.js'
 export * as dice from './players/dice.js'
