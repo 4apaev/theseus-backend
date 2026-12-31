@@ -168,6 +168,19 @@ for (const [ reason, overrides, cmd ] of [
     })
 }
 
+test('the load of a ship counts its waiting buys', async () => {
+    const { client, fx } = handlers([ stocked(), dockedShip(), noCargo ])
+    await fx[ 'market.buy.requested.v1' ](buyCmd())
+
+    const load = client.log.find(Rx`FROM +cargo`)
+    /*
+        `[^]+` excludes nothing, so it matches every char.
+        same as `[\s\S]+` or `.+` with `s` flag
+    */
+    assert.match(load.sql, /UNION +ALL[^]+FROM +trades[^]+side = 'buy'[^]+status = 'pending'/)
+    assert.deepEqual(load.params, [ 's1' ])
+})
+
 // ── buy - reserve ─────────────────────────────────────────────────────────────
 
 test('buy reserves stock, records the trade, requests the debit', async () => {

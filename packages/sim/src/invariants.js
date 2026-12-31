@@ -1,4 +1,5 @@
 import { Query } from '@theseus/db'
+import { goods } from '@theseus/domain'
 
 /*
     things that must hold whatever the players did. each rule runs a
@@ -10,6 +11,9 @@ import { Query } from '@theseus/db'
     close over it, so there is no args array to keep in step with the
     placeholders, and the tag repeats a value under one placeholder.
 */
+
+const GIDS    = Object.keys(goods)
+const VOLUMES = GIDS.map(gid => goods[ gid ].volume)
 
 /**
  * @typedef { (sql: Function) => Promise<{ rows: object[] }> } Run
@@ -95,6 +99,25 @@ export function rules(since, starter) {
                  UNION ALL
                 SELECT 'projection', sid, gid, quantity
                   FROM projection.cargo WHERE quantity < 0`,
+        },
+        {
+            name: 'no hold over its capacity',
+            hard: true,
+            note: 'a buy never puts more volume in a ship than its hold takes',
+            run : sql => sql`
+                SELECT s.sid, s.capacity, sum(c.quantity * g.volume) AS load
+                  FROM market.ships s
+                  JOIN market.cargo c USING (sid)
+                  JOIN unnest(${ GIDS }::text[], ${ VOLUMES }::numeric[]) AS g (gid, volume) USING (gid)
+                 WHERE EXISTS (
+                    SELECT 1
+                      FROM market.trades t
+                     WHERE t.sid = s.sid
+                       AND t.side = 'buy'
+                       AND t.status = 'executed'
+                       AND t.created >= ${ since })
+                 GROUP BY s.sid, s.capacity
+                HAVING sum(c.quantity * g.volume) > s.capacity`,
         },
         {
             name: 'no negative stock',

@@ -53,6 +53,18 @@ function walletDebited(pid, rfid, amount) {
     }))
 }
 
+function walletRejected(pid, rfid, amount) {
+    return producer.publishEvent(createEventEnvelope({
+        eid              : Crypto.randomUUID(),
+        event_type       : EVT.wallet.transaction.rejected,
+        aggregate_id     : pid,
+        aggregate_type   : 'wallet',
+        aggregate_version: 1,
+        producer         : 'integration-test',
+        payload          : { pid, rfid, amount, reason: 'insufficient funds' },
+    }))
+}
+
 async function selectStock(stid, gid) {
     const { stock } = await sql`
         SELECT stock
@@ -240,6 +252,74 @@ test('buy - price above limit rejects and leaves stock alone', async () => {
 
     assert.equal(rejected.payload.reason, 'price above limit')
     assert.equal(await selectStock('sol.outpost', 'ore'), before)
+})
+
+const buyOre = (pid, sid, quantity) => publish(CMD.market.buy.requested, {
+    pid, sid, quantity,
+    gid: 'ore',
+    stid: 'sol.outpost',
+    price_unit_max: 1000,
+})
+
+const tradesOf = async sid => (await query`
+    SELECT quantity, status
+      FROM trades
+     WHERE sid = ${ sid }
+     ORDER BY created`).rows
+
+test('buy - buys sent together never fill a ship over its capacity', async () => {
+    const sid = guid(PRFX)
+    const pid = guid(PRFX)
+
+    await shipCreated(sid, pid) // capacity 20
+    const before = await selectStock('sol.outpost', 'ore')
+
+    // the wallet answers none of them, so no cargo is on board yet
+
+    await Promise.all(Array.from('12345', _ => buyOre(pid, sid, 10)))
+
+    assert.deepEqual(await tradesOf(sid), [
+        { quantity: 10, status: 'pending' },
+        { quantity: 10, status: 'pending' },
+    ])
+    assert.equal(await selectStock('sol.outpost', 'ore'), before - 20)
+})
+
+test('buy - a buy that the wallet refuses gives its place back', async () => {
+    const sid = guid(PRFX)
+    const pid = guid(PRFX)
+
+    await shipCreated(sid, pid)
+    await buyOre(pid, sid, 20)
+
+    const debit = await waitFor(walletCommandFor, '5s', 50, pid)
+    await walletRejected(pid, debit.payload.rfid, debit.payload.amount)
+    await buyOre(pid, sid, 20)
+
+    assert.deepEqual(await tradesOf(sid), [
+        { quantity: 20, status: 'rejected' },
+        { quantity: 20, status: 'pending' },
+    ])
+})
+
+test('module exchange - a package finds no place that a waiting buy holds', async () => {
+    const sid = guid(PRFX)
+    const pid = guid(PRFX)
+
+    await shipCreated(sid, pid)
+    await buyOre(pid, sid, 20)
+
+    const { events, stop } = collectEvents(kafka, [ 'events.cargo' ])
+    await publish(CMD.cargo.module.exchange.requested, {
+        pid, sid,
+        operation: 'remove',
+        outgoing: 'reactor.mk1',
+        capacity_next: 20,
+    })
+    const rejected = await wherePayload(events, EVT.cargo.module.exchange.rejected, { sid }, '5s')
+    stop()
+
+    assert.deepEqual(rejected.payload.reasons, [ 'over capacity' ])
 })
 
 // ── ship modules ─────────────────────────────────────────────────────────────

@@ -63,13 +63,30 @@ export function updateShipCapacity(client, sid, capacity) {
 
 // ── CARGO ────────────────────────────────────────────────────
 
-// volume-weighted, Σ(quantity × good.volume) - a packaged module is not
-// one cargo unit like a crate of grain. see domain's cargoLoad().
+/**
+ * volume-weighted, Σ(quantity × good.volume) - a packaged module
+ * is not one cargo unit like a crate of grain. see domain's cargoLoad().
+ *
+ * a buy loads its cargo only after the wallet pays.
+ * until then it holds its place here, or buys sent together
+ * would all see the same free space.
+ * lock the ship first: 2 buys must not count at the same time.
+ *
+ * @param  {import('pg').PoolClient} client
+ * @param  {string} sid
+ * @return {Promise<number>} the cargo on board, and the cargo on its way
+ */
 export async function cargoTotal(client, sid) {
     const { rows } = await client.query(`
         SELECT gid, quantity
           FROM cargo
          WHERE sid = $1
+     UNION ALL
+        SELECT gid, quantity
+          FROM trades
+         WHERE sid = $1
+           AND side = 'buy'
+           AND status = 'pending'
         `, [ sid ])
     return cargoLoad(rows, goods)
 }
