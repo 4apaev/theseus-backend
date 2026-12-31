@@ -10,9 +10,12 @@ import { Query } from '@theseus/db'
     for. see docs/phase.4.md "admin board ui".
 */
 
+/** @typedef {{ schema: string, table: string, rows: number, inserted: number, updated: number }} TableCount */
 const SCHEMAS = [ 'projection', 'market', 'ship', 'player', 'comms' ]
 
 /**
+ * every `since` is an iso timestamp: only rows after it count.
+ *
  * @param  { import('pg').Pool } pool
  */
 export function createAnalytics(pool) {
@@ -22,6 +25,10 @@ export function createAnalytics(pool) {
 
         // ── the log ──────────────────────────────────────────
 
+        /**
+         * @param  { string } since
+         * @return { Promise<{ etype: string, count: number, lag_ms: string }[]> }
+         */
         async events(since) {
             const { rows } = await sql`
                 SELECT etype, count(*)::int AS count,
@@ -33,8 +40,13 @@ export function createAnalytics(pool) {
             return rows
         },
 
-        /*  a rejection says why. the string field is `reason`, the
-            module events carry `reasons`, an array - read both  */
+        /**
+         * a rejection says why. the string field is `reason`, the
+         * module events carry `reasons`, an array - read both.
+         *
+         * @param  { string } since
+         * @return { Promise<{ etype: string, reason: string, count: number }[]> }
+         */
         async rejects(since) {
             const { rows } = await sql`
                 SELECT etype,
@@ -48,9 +60,15 @@ export function createAnalytics(pool) {
             return rows
         },
 
+        /**
+         * the counters grow from the last reset of the database statistics.
+         *
+         * @return { Promise<TableCount[]> }
+         */
         async tables() {
             const { rows } = await sql`
-                SELECT schemaname AS schema, relname AS table, n_live_tup::int AS rows
+                SELECT schemaname AS schema, relname AS table, n_live_tup::int AS rows,
+                       n_tup_ins::int AS inserted, n_tup_upd::int AS updated
                   FROM pg_stat_user_tables
                  WHERE schemaname = ANY(${ SCHEMAS })
                  ORDER BY n_live_tup DESC`
@@ -59,6 +77,10 @@ export function createAnalytics(pool) {
 
         // ── the map ──────────────────────────────────────────
 
+        /**
+         * @param  { string } since
+         * @return { Promise<{ stid: string, visits: number }[]> }
+         */
         async visits(since) {
             const { rows } = await sql`
                 SELECT payload->>'stid' AS stid, count(*)::int AS visits
@@ -70,8 +92,13 @@ export function createAnalytics(pool) {
             return rows
         },
 
-        /*  one row per leg: an arrival closes a transit, a departure
-            closes a stay. a ship still flying counts neither  */
+        /**
+         * one row per leg: an arrival closes a transit, a departure
+         * closes a stay. a ship still flying counts neither.
+         *
+         * @param  { string } since
+         * @return { Promise<{ handle: string, ship: string, transit_s: string, docked_s: string }[]> }
+         */
         async clock(since) {
             const { rows } = await sql`
                 WITH legs AS (
@@ -97,7 +124,12 @@ export function createAnalytics(pool) {
             return rows
         },
 
-        // the point of the whole game: a fast ship ages less than the galaxy
+        /**
+         * the point of the whole game: a fast ship ages less than the galaxy.
+         *
+         * @param  { string } since
+         * @return { Promise<{ handle: string, galaxy_years: string, ship_years: string, saved: string }[]> }
+         */
         async relativity(since) {
             const { rows } = await sql`
                 SELECT p.handle,
@@ -116,6 +148,10 @@ export function createAnalytics(pool) {
 
         // ── the money ────────────────────────────────────────
 
+        /**
+         * @param  { string } since
+         * @return { Promise<{ handle: string, trades: number, buys: number, sells: number, units: number }[]> }
+         */
         async traders(since) {
             const { rows } = await sql`
                 SELECT p.handle, count(*)::int AS trades,
@@ -131,6 +167,11 @@ export function createAnalytics(pool) {
             return rows
         },
 
+        /**
+         * @param  { string } since - players created after it
+         * @param  { number } starter - STARTER_CREDITS
+         * @return { Promise<{ handle: string, balance: string, profit: string }[]> }
+         */
         async wallets(since, starter) {
             const { rows } = await sql`
                 SELECT p.handle, round(w.balance, 2) AS balance,
@@ -142,8 +183,13 @@ export function createAnalytics(pool) {
             return rows
         },
 
-        /*  a sell pays the player, a buy costs him. the same 2 sums
-            flip for the station, so one shape answers both sides  */
+        /**
+         * a sell pays the player, a buy costs him. the same 2 sums
+         * flip for the station, so one shape answers both sides.
+         *
+         * @param  { string } since
+         * @return { Promise<{ gid: string, units: number, trades: number, player_profit: string }[]> }
+         */
         async goods(since) {
             const { rows } = await sql`
                 SELECT gid, sum(quantity)::int AS units, count(*)::int AS trades,
@@ -157,6 +203,10 @@ export function createAnalytics(pool) {
             return rows
         },
 
+        /**
+         * @param  { string } since
+         * @return { Promise<{ stid: string, trades: number, station_profit: string }[]> }
+         */
         async stations(since) {
             const { rows } = await sql`
                 SELECT stid, count(*)::int AS trades,
@@ -172,18 +222,47 @@ export function createAnalytics(pool) {
     }
 }
 
-/** the 3 log views the report opens with */
-export async function dbStats(pool, since) {
+/**
+ * the rows written between 2 reads of `tables()`, the busiest table first.
+ *
+ * @param  { TableCount[] } before
+ * @param  { TableCount[] } after
+ * @return { Omit<TableCount, 'rows'>[] }
+ */
+export function written(before, after) {
+    const old = new Map(before.map(t => [ `${ t.schema }.${ t.table }`, t ]))
+    return after.map(({ schema, table, inserted, updated }) => {
+        const was = old.get(`${ schema }.${ table }`)
+        return { schema, table, inserted: inserted - (was?.inserted ?? 0), updated: updated - (was?.updated ?? 0) }
+    })
+        .filter(t => t.inserted || t.updated)
+        .sort((a, b) => b.inserted + b.updated - a.inserted - a.updated)
+}
+
+/**
+ * the 3 log views the report opens with.
+ *
+ * @param  { import('pg').Pool } pool
+ * @param  { string } since
+ * @param  { TableCount[] } before - `tables()` from the start of the run
+ */
+export async function dbStats(pool, since, before = []) {
     const a = createAnalytics(pool)
     const [ events, rejects, tables ] = await Promise.all([
         a.events(since),
         a.rejects(since),
         a.tables(),
     ])
-    return { events, rejects, tables }
+    return { events, rejects, tables: written(before, tables) }
 }
 
-/** what the players did to each other and to the map */
+/**
+ * what the players did to each other and to the map.
+ *
+ * @param  { import('pg').Pool } pool
+ * @param  { string } since
+ * @param  { number } starter - STARTER_CREDITS
+ */
 export async function gameStats(pool, since, starter) {
     const a = createAnalytics(pool)
     const [ visits, clock, traders, wallets, goods, stations, relativity ] = await Promise.all([

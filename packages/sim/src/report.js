@@ -13,12 +13,24 @@ import { dbStats, gameStats } from './analytics.js'
     cdn, so the page needs the network the first time it opens.
 */
 
+/**
+ * @param  {number[]} list
+ * @param  {number} p - 0.95 is the value that 95% of the list does not pass
+ * @return {number}
+ */
 export function percentile(list, p) {
     if (!list.length) return 0
     const sorted = [ ...list ].sort((a, b) => a - b)
     return +sorted[ Math.min(sorted.length - 1, Math.floor(sorted.length * p)) ].toFixed(1)
 }
 
+/**
+ * @template R, V
+ * @param  {R[]} rows
+ * @param  {(row: R) => string} key
+ * @param  {(row: R) => V} value
+ * @return {Map<string, V[]>}
+ */
 function group(rows, key, value) {
     const out = new Map
     for (const r of rows) {
@@ -29,7 +41,11 @@ function group(rows, key, value) {
     return out
 }
 
-/** one row per method+path: how many, how slow, how many failed */
+/**
+ * one row per method+path: how many, how slow, how many failed.
+ *
+ * @param {import('./stats.js').Sample[]} http
+ */
 export function httpTable(http) {
     const by = group(http, r => `${ r.method } ${ r.path }`, r => r)
     return [ ...by ].map(([ route, rows ]) => {
@@ -45,7 +61,11 @@ export function httpTable(http) {
     }).sort((a, b) => b.calls - a.calls)
 }
 
-/** command → event, the wait a player actually feels */
+/**
+ * command → event, the wait a player actually feels.
+ *
+ * @param {{ action: string, ms: number }[]} latency
+ */
 export function latencyTable(latency) {
     const by = group(latency, r => r.action, r => r.ms)
     return [ ...by ].map(([ action, ms ]) => ({
@@ -57,11 +77,48 @@ export function latencyTable(latency) {
     })).sort((a, b) => b.answered - a.answered)
 }
 
+/**
+ * equal errors in one row, the most frequent first.
+ *
+ * @param  {import('./stats.js').Failure[]} errors
+ * @return {{ key: string, count: number }[]}
+ */
 export function errorTable(errors) {
     const by = group(errors, e => `${ e.status } ${ e.where } ${ e.message }`, e => e)
     return [ ...by ].map(([ key, rows ]) => ({ key, count: rows.length }))
         .sort((a, b) => b.count - a.count)
 }
+
+/**
+ * one row per persona: how its players did, against the other personas.
+ *
+ * @param {Record<string, string>} cast - handle → persona
+ * @param {{ handle: string, profit: string }[]} wallets
+ * @param {{ handle: string, trades: number }[]} traders
+ */
+export function personaTable(cast, wallets, traders) {
+    const byHandle = (rows, key) => new Map((rows ?? []).map(r => [ r.handle, r[ key ] ]))
+    const profitBy = byHandle(wallets, 'profit')
+    const tradesBy = byHandle(traders, 'trades')
+    const by = group(Object.entries(cast ?? {}), ([ handle, persona ]) => persona, ([ handle ]) => handle)
+    return [ ...by ].map(([ persona, handles ]) => {
+        const profits = handles.map(h => Number(profitBy.get(h) ?? 0))
+        return {
+            persona,
+            players: handles.length,
+            average: Math.round(profits.reduce((n, p) => n + p, 0) / profits.length),
+            best   : Math.round(Math.max(...profits)),
+            worst  : Math.round(Math.min(...profits)),
+            trades : handles.reduce((n, h) => n + Number(tradesBy.get(h) ?? 0), 0),
+        }
+    }).sort((a, b) => b.average - a.average)
+}
+
+/**
+ * the numbers on top of the page.
+ *
+ * @param {{ http: import('./stats.js').Sample[], latency: { ms: number }[], events: { count: number }[] }} data
+ */
 function summary(data) {
     const { http, latency, events } = data
     const all = http.map(r => r.ms)
@@ -76,13 +133,20 @@ function summary(data) {
     }
 }
 
+/**
+ * reads the database, writes the json and the html, and prints the tables.
+ *
+ * @param  {import('./stats.js').Stats} stats
+ * @param  {any} opt - the options of the run, and what the run counted
+ * @return {Promise<{ json: string, html: string, data: any, broken: any[] }>} `broken` holds the hard invariants that failed
+ */
 export async function report(stats, opt) {
     const pool  = DB.create({ schema: 'projection' })
     const since = new Date(opt.stamp).toISOString()
 
     try {
         const starter = readEnv('STARTER_CREDITS', 1000)
-        const { events, tables, rejects } = await dbStats(pool, since)
+        const { events, tables, rejects } = await dbStats(pool, since, opt.before)
         const game = await gameStats(pool, since, starter)
         const invariants = await check(pool, since, starter)
         const data = {
@@ -97,6 +161,9 @@ export async function report(stats, opt) {
             answered: stats.answered,
             timeouts: stats.timeouts,
             thoughts: stats.thoughts,
+            cast    : stats.cast,
+            tries   : stats.tries,
+            personas: personaTable(stats.cast, game.wallets, game.traders),
             events,
             rejects,
             tables,
@@ -122,19 +189,37 @@ export async function report(stats, opt) {
     }
 }
 
+/**
+ * prints one table. an empty one prints nothing.
+ *
+ * @param {string} title
+ * @param {object[]} rows
+ * @param {string[]} cols
+ */
 function table(title, rows, cols) {
     if (!rows.length) return
     console.log('\n── %s', title)
     console.table(rows.map(r => Object.fromEntries(cols.map(c => [ c, r[ c ] ]))))
 }
 
-/** the head and the tail of a sorted list - least tells as much as most */
+/**
+ * the head and the tail of a sorted list - least tells as much as most.
+ *
+ * @template T
+ * @param  {T[]} rows
+ * @param  {number} [n]
+ * @return {T[]}
+ */
 export function ends(rows, n = 3) {
     return rows.length <= n * 2
         ? rows
         : [ ...rows.slice(0, n), ...rows.slice(-n) ]
 }
 
+/**
+ * @param  {any[]} list - from `check()`
+ * @return {{ invariant: string, result: string, broke: number | string }[]}
+ */
 function invariantRows(list) {
     return list.map(r => ({
         invariant: r.name,
@@ -143,10 +228,17 @@ function invariantRows(list) {
     }))
 }
 
+/**
+ * prints the report to the terminal.
+ *
+ * @param {any} d - the data of the json file
+ */
 function stdout(d) {
     console.log('\n══ sim %d ══ %d players, %d min, %d turns',
         d.run.seed, d.run.players, d.run.minutes, d.run.turns)
     console.table([ d.summary ])
+
+    table('personas', d.personas, [ 'persona', 'players', 'average', 'best', 'worst', 'trades' ])
 
     /*  drift runs on the wall clock, travel runs on TIME_SCALE. only
         drift_per_year holds the 2 together, so a run compares to
@@ -157,7 +249,7 @@ function stdout(d) {
     table('command → event', d.replies, [ 'action', 'answered', 'p50', 'p95', 'max' ])
     table('events in the log', d.events, [ 'etype', 'count', 'lag_ms' ])
     table('why the game said no', d.rejects, [ 'etype', 'reason', 'count' ])
-    table('rows', d.tables, [ 'schema', 'table', 'rows' ])
+    table('rows this run wrote', d.tables, [ 'schema', 'table', 'inserted', 'updated' ])
     table('errors', d.errors.slice(0, 15), [ 'key', 'count' ])
 
     const g = d.game
@@ -168,6 +260,8 @@ function stdout(d) {
     table('goods', g.goods, [ 'gid', 'units', 'trades', 'player_profit' ])
     table('stations', g.stations, [ 'stid', 'trades', 'station_profit' ])
     table('time dilation', ends(g.relativity), [ 'handle', 'galaxy_years', 'ship_years', 'saved' ])
+
+    table('what the hacker tried', d.tries, [ 'outcome', 'expect', 'command', 'body', 'reason', 'why' ])
 
     table('invariants', invariantRows(d.invariants), [ 'invariant', 'result', 'broke' ])
 
@@ -181,7 +275,11 @@ function stdout(d) {
 
 const CDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js'
 
-function page(d) {
+/**
+ * @param  {any} d - the data of the json file
+ * @return {string} the html page
+ */
+export function page(d) {
     return `<!doctype html>
 <meta charset=utf-8>
 <title>sim ${ d.run.seed }</title>
@@ -209,6 +307,8 @@ function page(d) {
   th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--grid); font-size:12px }
   th { color:var(--ink2); font-weight:400 }
   td.n { text-align:right; font-variant-numeric:tabular-nums }
+  td:not(.n) { overflow-wrap:anywhere; vertical-align:top }
+  summary { cursor:pointer; color:var(--ink2) }
 </style>
 <h1>SIM ${ d.run.seed } · ${ d.run.players } players · ${ d.run.minutes } min · ${ d.run.turns } turns</h1>
 <div class=card style="margin-bottom:24px">
@@ -220,6 +320,9 @@ function page(d) {
   <div class=kpi style="margin-top:8px">compare a run only against another run with the same drift steps per game year</div>
 </div>
 ${ cards(d.summary) }
+${ d.personas.length ? '<h2>personas</h2>' + htmlTable(d.personas, [ 'persona', 'players', 'average', 'best', 'worst', 'trades' ]) : '' }
+${ d.tries.length ? '<h2>what the hacker tried</h2>' + htmlTable(d.tries, [ 'outcome', 'expect', 'command', 'body', 'reason', 'why' ]) : '' }
+${ d.thoughts.length ? `<h2>what the pilots thought</h2><details><summary>${ d.thoughts.length } picks</summary>${ htmlTable(d.thoughts, [ 'handle', 'at', 'to', 'units', 'gid', 'why' ]) }</details>` : '' }
 <h2>what the game answered</h2>
 <div class=grid>
   <div class=card><canvas id=chart_events></canvas></div>
@@ -263,7 +366,7 @@ ${ htmlTable(d.invariants.map(r => ({
 <h2>tables</h2>
 ${ htmlTable(d.events, [ 'etype', 'count', 'lag_ms' ]) }
 ${ htmlTable(d.routes, [ 'route', 'calls', 'p50', 'p95', 'max', 'failed' ]) }
-${ htmlTable(d.tables, [ 'schema', 'table', 'rows' ]) }
+${ htmlTable(d.tables, [ 'schema', 'table', 'inserted', 'updated' ]) }
 ${ d.errors.length ? '<h2>errors</h2>' + htmlTable(d.errors, [ 'key', 'count' ]) : '' }
 <script src="${ CDN }"></script>
 <script>
@@ -392,16 +495,36 @@ G.stations.length && new Chart(chart_stations, { type:'bar', indexAxis:'y', data
 </script>`
 }
 
+/**
+ * @param  {Record<string, number>} s
+ * @return {string} html
+ */
 function cards(s) {
     return '<div class=grid>' + Object.entries(s).map(([ k, v ]) =>
         `<div class=card><div class=kpi>${ k }</div><div>${ v }</div></div>`,
     ).join('') + '</div>'
 }
 
+/**
+ * @param  {object[]} rows
+ * @param  {string[]} cols
+ * @return {string} html, empty when there are no rows
+ */
 function htmlTable(rows, cols) {
     if (!rows.length) return ''
     const head = cols.map(c => `<th>${ c }`).join('')
     const body = rows.map(r => '<tr>' + cols.map(c =>
-        `<td class="${ typeof r[ c ] === 'number' ? 'n' : '' }">${ r[ c ] ?? '' }`).join('')).join('')
+        `<td class="${ typeof r[ c ] === 'number' ? 'n' : '' }">${ escapeHtml(r[ c ]) }`).join('')).join('')
     return `<div class=card><table><tr>${ head }</tr>${ body }</table></div>`
+}
+
+/**
+ * a model wrote some of these cells, so no cell goes in raw.
+ *
+ * @param  {unknown} value
+ * @return {string}
+ */
+function escapeHtml(value) {
+    const text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+    return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }

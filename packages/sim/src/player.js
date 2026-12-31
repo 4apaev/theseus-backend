@@ -26,6 +26,12 @@ export class Player {
     heard   = /** @type { Map<string, object[]> } */ (new Map)
     ship    = /** @type { any } */ (void 0)
 
+    /**
+     * @param {string} handle
+     * @param {string} base - the url of the gateway
+     * @param {import('./stats.js').Stats} stats
+     * @param {() => number} rand - a seeded Math.random
+     */
     constructor(handle, base, stats, rand) {
         this.handle = handle
         this.base   = base
@@ -33,8 +39,15 @@ export class Player {
         this.rand   = rand
     }
 
-    /*  Sync rejects on any non-2xx, and echo settles both sides, so one
-        path handles an answer and a refusal alike  */
+    /**
+     * Sync rejects on any non-2xx, and echo settles both sides, so one
+     * path handles an answer and a refusal alike.
+     *
+     * @param  {string} method
+     * @param  {string} path
+     * @param  {object} [body]
+     * @return {Promise<{ ok: boolean, status: number, body: any }>} status 0: no answer
+     */
     async req(method, path, body) {
         const t0 = performance.now()
         const rq = new Sync(method, path, body)
@@ -50,6 +63,12 @@ export class Player {
         return { ok: Boolean(pay.ok), status, body: pay.body ?? O.o }
     }
 
+    /**
+     * registers and logs in.
+     *
+     * @param  {string} [password]
+     * @return {Promise<boolean>} true, when the player has a token
+     */
     async join(password = 'secret123') {
         await this.req('POST', '/api/auth/register', { handle: this.handle, password })
         const { body } = await this.req('POST', '/api/auth/login', { handle: this.handle, password })
@@ -57,8 +76,12 @@ export class Player {
         return Boolean(this.token)
     }
 
-    /*  the socket carries the answer to every command. a 202 only says
-        the gateway took it - the event says what the game did with it  */
+    /**
+     * the socket carries the answer to every command. a 202 only says
+     * the gateway took it - the event says what the game did with it.
+     *
+     * @return {Promise<boolean>} false, when the socket did not open in 5 seconds
+     */
     connect() {
         const url = this.base.replace(/^http/, 'ws') + `/api/feed?token=${ this.token }`
         this.ws = new WebSocket(url)
@@ -70,6 +93,11 @@ export class Player {
         })
     }
 
+    /**
+     * matches an event to the command that caused it.
+     *
+     * @param {{ correlation_id: string, event_type: string }} e
+     */
     settle(e) {
         this.heard.get(e.correlation_id)?.push(e)
 
@@ -81,7 +109,12 @@ export class Player {
         this.stats.answer(e.event_type, p.action, performance.now() - p.sent)
     }
 
-    /** a 202 parks here until its event lands, or until the clock beats it */
+    /**
+     * a 202 parks here until its event lands, or until the clock beats it.
+     *
+     * @param {string} action
+     * @param {{ correlation_id?: string, cmd?: string }} body - the 202 body
+     */
     track(action, body) {
         body?.correlation_id
         && this.pending.set(body.correlation_id, { cmd: body.cmd, action, sent: performance.now() })
@@ -99,19 +132,35 @@ export class Player {
      */
     async command(action, path, body, ends) {
         const rs = await this.req('POST', path, body)
-        const id = rs.body.correlation_id
+        return this.reply(action, rs.body, ends)
+    }
+
+    /**
+     * waits for the event that ends a command the gateway took.
+     *
+     * @param  {string} action
+     * @param  {{ correlation_id?: string, cmd?: string }} body - the 202 body
+     * @param  {RegExp} ends
+     * @return {Promise<{ event_type: string, payload: any } | undefined>}
+     */
+    async reply(action, body, ends) {
+        const id = body?.correlation_id
         if (!id) return
 
         const heard = []
         this.heard.set(id, heard)
-        this.track(action, rs.body)
+        this.track(action, body)
         await waitFor(() => heard.some(e => ends.test(e.event_type)), REPLY_TIMEOUT).catch(echo.nil)
         this.heard.delete(id)
         return heard.find(e => ends.test(e.event_type))
     }
 
-    /*  a real client re-reads after an event, not before every click.
-        a poll per action buries the game's own traffic in the mix  */
+    /**
+     * a real client re-reads after an event, not before every click.
+     * a poll per action buries the game's own traffic in the mix.
+     *
+     * @return {Promise<any>} the ship, or nothing
+     */
     async hydrate() {
         this.ship?.status !== 'docked'
         && Date.now() - this.polled > TRANSIT_POLL

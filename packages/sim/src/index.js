@@ -25,4 +25,7 @@ export {
 export { Scout } from './scout.js'
 export { Model } from './model.js'
 export { Pilot } from './players/pilot.js'
+export { Hacker } from './players/hacker.js'
+export { PERSONAS } from './players/personas.js'
+export { castOf, handleOf } from './cast.js'
 export * as dice from './players/dice.js'

@@ -26,7 +26,7 @@ export const ACTIONS = {
     preview: 10,
     install: 8,
     remove : 4,
-    message: 8,
+    message: 1,
 }
 
 const FX = {
@@ -39,6 +39,11 @@ const FX = {
     message,
 }
 
+/**
+ * @param  {() => number} rand
+ * @param  {Record<string, number>} weights
+ * @return {string} a key. a bigger weight comes up more
+ */
 export function pickWeighted(rand, weights) {
     let total = 0
     each(weights, (k, v) => total += v)
@@ -54,10 +59,15 @@ export function pickWeighted(rand, weights) {
     return last
 }
 
+/**
+ * @param  {string} stid
+ * @return {string[]} the stations one flight away
+ */
 function stationsOf(stid) {
     return links.filter(r => r.from === stid).map(r => r.to)
 }
 
+/** @param {import('../player.js').Player} p */
 async function buy(p) {
     const s = p.ship
     const { body: rows } = await p.req('GET', `/api/station/${ s.stid }/market`)
@@ -74,6 +84,7 @@ async function buy(p) {
     p.track('buy', rs.body)
 }
 
+/** @param {import('../player.js').Player} p */
 async function sell(p) {
     const s = p.ship
     const { body: cargo } = await p.req('GET', `/api/ship/${ s.sid }/cargo`)
@@ -94,6 +105,7 @@ async function sell(p) {
     p.track('sell', rs.body)
 }
 
+/** @param {import('../player.js').Player} p */
 async function travel(p) {
     const s = p.ship
     const to = choice(p.rand, stationsOf(s.stid))
@@ -103,6 +115,7 @@ async function travel(p) {
     p.track('travel', rs.body)
 }
 
+/** @param {import('../player.js').Player} p */
 async function preview(p) {
     const slot = choice(p.rand, [ 'power1', 'cruise1', 'maneuver1', 'cargo1', 'utility1' ])
     await p.req('POST', `/api/ship/${ p.ship.sid }/modules/preview`, {
@@ -111,6 +124,7 @@ async function preview(p) {
     })
 }
 
+/** @param {import('../player.js').Player} p */
 async function install(p) {
     const slot = choice(p.rand, [ 'power1', 'cruise1', 'maneuver1', 'cargo1' ])
     const gid  = choice(p.rand, [ 'reactor.mk2', 'cruise.mk2', 'maneuver.mk2', 'cargo.mk2' ])
@@ -118,12 +132,17 @@ async function install(p) {
     p.track('install', rs.body)
 }
 
+/** @param {import('../player.js').Player} p */
 async function remove(p) {
     const slot = choice(p.rand, [ 'power1', 'cruise1', 'maneuver1', 'cargo1' ])
     const rs = await p.req('DELETE', `/api/ship/${ p.ship.sid }/modules/${ slot }`)
     p.track('remove', rs.body)
 }
 
+/**
+ * @param {import('../player.js').Player} p
+ * @param {import('../player.js').Player[]} peers
+ */
 async function message(p, peers) {
     const mate = choice(p.rand, peers.filter(x => x !== p && x.ship))
     const rs = await p.req('POST', '/api/comms/messages', {
@@ -133,11 +152,23 @@ async function message(p, peers) {
     p.track('message', rs.body)
 }
 
-// util's own pick() takes keys off an object - this one takes one item off a list
+/**
+ * util's own pick() takes keys off an object - this one takes one item off a list.
+ *
+ * @template T
+ * @param  {() => number} rand
+ * @param  {T[]} list
+ * @return {T | undefined}
+ */
 function choice(rand, list) {
     return list?.length ? list[ Math.floor(rand() * list.length) ] : void 0
 }
 
+/**
+ * @param {import('../player.js').Player} p
+ * @param {import('../player.js').Player[]} peers
+ * @param {import('../stats.js').Stats} stats
+ */
 export async function turn(p, peers, stats) {
     await p.hydrate()
     if (!p.ship) return

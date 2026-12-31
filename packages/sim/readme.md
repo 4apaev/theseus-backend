@@ -18,6 +18,10 @@ costs, and [scripts/readme.md](../../scripts/readme.md) for the flags.
 | `player.js` | one player's transport: http through Sync, the websocket feed, pending commands |
 | `players/dice.js` | the weighted random brain |
 | `players/pilot.js` | the brain with a model: one pick is a whole haul - buy, fly, sell |
+| `players/personas.js` | who a pilot is: a prompt, and limits on its moves and units |
+| `players/hacker.js` | the brain that sends bad commands, and names what the game did |
+| `cast.js` | `--cast` to a brain for each player, and the names of the bots |
+| `names.js` | 40 names from sci-fi |
 | `scout.js` | the moves from a station, with their profit |
 | `model.js` | one question to a local model behind llama-server |
 | `stats.js` | every request, every command outcome |
@@ -45,14 +49,14 @@ seed, not one per run. `--out` moves them.
 ```bash
 # full cycle
 
-# Start the model server
-llama-server --port 8090 --cors-origins localhost --models-max 1 --models-preset ./models.ini
+# start the model server, in its own terminal
+cd ~/Work/LLMs && llama-server --port 8090 --cors-origins localhost --models-max 1 --models-preset ./models.ini
 
 # start the game
 npm run infra:up
 npm start
 
-# run 5 pilots and 5 dice for 5 minutes. The first pick is slow, because qwen loads then.
+# run 5 pilots and 5 dice for 10 minutes. the first pick is slow, because qwen loads then.
 npm run sim -- --players 10 --pilots 5 --minutes 10 --seed 7 --model qwen --clean
 
 # see reports
@@ -66,15 +70,36 @@ jq -r '.thoughts[] | "\(.handle)  \(.at) → \(.to)  \(.units) \(.gid // "empty"
 npm run sim                     # traffic + report + invariants
 npm run sim --  --clean         # and sweep this run's rows when the report is written
 npm run sim -- --players 10 --pilots 5 --model qwen   # 5 pilots think, 5 roll dice
+npm run sim -- --cast careful:2,risky:2,psycho:1,dice:5   # personas against the dice
+npm run sim -- --cast hacker:2,dice:1                     # the qa hacker
 npm run sim:check               # invariants alone, against the database as it stands
 npm run sim:clean -- --dry      # count what a sweep would delete
 npm run sim:clean               # sweep every sim_ player
-npm run sim:clean -- --prefix sim_42_   # one run only
+npm run sim:clean -- --prefix sim_ripley   # one bot only
 ```
 
 `sim:check` needs no traffic and no sim. it answers the same rules after
 a real play session, after a deploy, or in ci. it takes an optional iso
 date to scope the ledger rules to rows created since then.
+
+
+### who plays
+
+| name | how it plays |
+|------|--------------|
+| `trader` | the best hauls, no limit. `--pilots` uses it |
+| `careful` | legs under 1.5 years, half of its credits at most |
+| `risky` | the 3 biggest hauls, always a full hold |
+| `psycho` | a new station first. it does not see the profit |
+| `hacker` | bad commands on purpose, on this machine only. it sees other bots, not people |
+| `dice` | random, the control group |
+
+a run starts with the same stock and the same bots. it removes what
+these bots did in the run before, so every bot starts with new credits.
+
+in the hacker's table, read the rows where `expect` is `refuse` and the
+outcome is `accepted`, `no answer` or `server error`. the model is
+often wrong about `expect`, so check a row before you call it a bug.
 
 
 ### the sweep
@@ -87,7 +112,7 @@ came from sim runs - that is 84% of a 48 KB payload.
 5 schemas. a real player never carries the prefix. the guard refuses a
 prefix shorter than 3 characters.
 
-`--clean` on the sim sweeps only its own seed, and only after the report
+`--clean` on the sim sweeps only its own bots, and only after the report
 is written - the json and the html keep every number.
 
 **the write models go for good. the projection rows do not.** kafka

@@ -5,7 +5,7 @@ import { sweep } from '@theseus/sim/cleanup'
 
     npm run sim:clean -- --dry          # count, delete nothing
     npm run sim:clean                   # delete, prefix sim_
-    npm run sim:clean -- --prefix sim_42_   # one run only  */
+    npm run sim:clean -- --prefix sim_ripley   # one bot only  */
 
 const argv   = process.argv.slice(2)
 const dry    = argv.includes('--dry')

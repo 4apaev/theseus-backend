@@ -4,6 +4,10 @@ import assert from 'node:assert/strict'
 import { Scout } from '#sim/scout.js'
 import { Pilot } from '#sim/players/pilot.js'
 import { Stats } from '#sim/stats.js'
+import { Hacker } from '#sim/players/hacker.js'
+import { PERSONAS } from '#sim/players/personas.js'
+import { castOf, handleOf } from '#sim/cast.js'
+import { written } from '#sim/analytics.js'
 
 // ── a small world: a, b and c, with 2 goods ──────────────────
 
@@ -111,7 +115,7 @@ function pilot(...picks) {
             return { pick: { why: 'test', ...picks.shift() }, ms: 1, tokensIn: 1, tokensOut: 1 }
         },
     }
-    return Object.assign(new Pilot(model, new Scout(WORLD)), { asked })
+    return Object.assign(new Pilot(model, new Scout(WORLD), new PERSONAS.trader), { asked })
 }
 
 const executed = price_total => ({ event_type: 'market.trade.executed.v1', payload: { price_total }})
@@ -183,4 +187,112 @@ test('a model that fails leaves an error, and the pilot waits', async () => {
     assert.equal(stats.errors[ 0 ].message, 'no model')
     assert.ok(p.lands > Date.now())
     assert.equal(p.trip, void 0)
+})
+
+// ── the personas ─────────────────────────────────────────────
+
+const near  = { to: 'b', years: 1, gid: 'ore', units: 20, pay: 10, get: 20, profit: 200 }
+const far   = { to: 'c', years: 9, gid: 'wine', units: 10, pay: 50, get: 90, profit: 400 }
+const hop   = { to: 'b', years: 1 }
+const mind  = (...seen) => ({ credits: 1000, seen: new Set(seen) })
+
+test('careful sees short legs only, and spends half of its credits at most', () => {
+    const x = new PERSONAS.careful
+    assert.deepEqual(x.list([ far, near, hop ], mind()), [ near, hop ])
+    assert.deepEqual(x.list([ far ], mind()), [ far ]) // no short leg: it can still move
+    assert.equal(x.units(far, 10, 600), 6)
+    assert.equal(x.units(hop, 10, 600), 0)
+})
+
+test('risky fills the hold, whatever the model asks', () => {
+    const x = new PERSONAS.risky
+    assert.equal(x.units(far, 1), 10)
+    assert.equal(x.units(hop, 5), 0)
+})
+
+test('psycho goes to a new station first, and sees no profit', () => {
+    const x = new PERSONAS.psycho
+    assert.deepEqual(x.list([ far, near, hop ], mind('b')), [ far ])
+    assert.deepEqual(x.list([ near, hop ], mind('b')), [ near ]) // no new station: one move for each
+    assert.doesNotMatch(x.money(far), /profit|400/)
+})
+
+// ── the cast ─────────────────────────────────────────────────
+
+test('cast gives a brain for each player', () => {
+    const cast = castOf('careful:2, psycho,dice:3,hacker:0', { name: 'fake' }, new Scout(WORLD))
+    assert.deepEqual(cast.map(b => b.name), [ 'careful', 'careful', 'psycho', 'dice', 'dice', 'dice' ])
+    assert.throws(() => castOf('pirate:1'), /no persona "pirate"/)
+    assert.throws(() => castOf('dice:x'), /not name:count/)
+})
+
+test('bots keep their names, and no 2 bots share one', () => {
+    const names = Array.from({ length: 90 }, (_, i) => handleOf(i))
+    assert.equal(new Set(names).size, 90)
+    assert.equal(names[ 0 ], 'sim_ripley')
+    assert.equal(names[ 40 ], 'sim_ripley2')
+})
+
+test('written counts the rows of one run', () => {
+    const t = (table, inserted, updated) => ({ schema: 's', table, rows: 1, inserted, updated })
+    assert.deepEqual(
+        written([ t('a', 5, 1), t('b', 9, 9) ], [ t('a', 8, 1), t('b', 9, 9), t('c', 7, 0) ]),
+        [{ schema: 's', table: 'c', inserted: 7, updated: 0 }, { schema: 's', table: 'a', inserted: 3, updated: 0 }])
+})
+
+// ── the hacker ───────────────────────────────────────────────
+
+/** a player at the gateway, with one answer for each command */
+function target(answer, event, base = 'http://127.0.0.1:3000') {
+    const sent = []
+    return {
+        sent,
+        base,
+        handle: 'sim_ripley',
+        hydrate: async () => SHIP,
+        async req(method, path, body) {
+            if (method !== 'GET') return sent.push([ method, path, body ]), answer
+            if (path.endsWith('/me')) return { body: { balance: '1000' }}
+            return { body: path.endsWith('/market') ? await read('a') : []}
+        },
+        reply: async () => event,
+    }
+}
+
+function hacker(pick) {
+    return new Hacker({ ask: async () => ({ pick: { why: 'test', times: 1, expect: 'refuse', ...pick }}) })
+}
+
+const took = { ok: true, status: 202, body: { correlation_id: 'c1' }}
+const sell = { command: 'sell', body: { gid: 'ore', quantity: -1 }}
+
+async function verdict(answer, event) {
+    const stats = new Stats
+    await hacker(sell).turn(target(answer, event), [], stats)
+    return stats.tries[ 0 ].outcome
+}
+
+test('hacker names what the game did with an attack', async () => {
+    assert.equal(await verdict({ ok: false, status: 400, body: { error: 'invalid' }}), 'refused')
+    assert.equal(await verdict({ ok: false, status: 500, body: {}}), 'server error')
+    assert.equal(await verdict({ ok: false, status: 0, body: {}}), 'server error')
+    assert.equal(await verdict(took), 'no answer')
+    assert.equal(await verdict(took, refused('no cargo')), 'refused')
+    assert.equal(await verdict(took, executed(5)), 'accepted')
+})
+
+test('hacker sends one attack many times, and cannot leave the command paths', async () => {
+    const p = target(took, executed(5))
+    const stats = new Stats
+    await hacker({ command: 'remove', times: 5, body: { sid: '../../admin', slot: 'a/b' }}).turn(p, [], stats)
+
+    assert.equal(p.sent.length, 5)
+    assert.equal(stats.tries.length, 5)
+    assert.equal(p.sent[ 0 ][ 1 ], '/api/ship/..%2F..%2Fadmin/modules/a%2Fb')
+})
+
+test('hacker refuses a server that is not on this machine', async () => {
+    const p = target(took, void 0, 'https://theseus.example.com')
+    await assert.rejects(hacker(sell).turn(p, [], new Stats), /this machine only/)
+    assert.equal(p.sent.length, 0)
 })

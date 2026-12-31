@@ -47,7 +47,12 @@ export class Scout {
         return quotes
     }
 
-    // a packaged module sells here too, but only a commodity makes a haul
+    /**
+     * a packaged module sells here too, but only a commodity makes a haul.
+     *
+     * @param  {{ gid: string, price_buy: string, price_sell: string }[]} rows
+     * @return {Map<string, Quote>}
+     */
     quotes(rows) {
         return new Map(rows
             .filter(r => this.goods[ r.gid ]?.kind === 'commodity')
@@ -87,18 +92,17 @@ export class Scout {
     }
 
     /**
-     * the choice of a docked pilot: the best hauls, then every empty flight.
+     * what a docked pilot can do: every haul that earns, then every empty flight.
      *
      * @param  {Hull} ship
      * @param  {number} credits
      * @param  {Read} read
-     * @param  {number} [most]
      * @return {Promise<Move[]>}
      */
-    async moves(ship, credits, read, most = 6) {
+    async moves(ship, credits, read) {
         const hauls = await this.hauls(ship.stid, ship, credits, read)
         const hops  = this.legs(ship.stid, ship).map(async leg =>
             ({ ...leg, then: (await this.hauls(leg.to, ship, credits, read))[ 0 ] }))
-        return [ ...hauls.slice(0, most), ...await Promise.all(hops) ]
+        return [ ...hauls, ...await Promise.all(hops) ]
     }
 }

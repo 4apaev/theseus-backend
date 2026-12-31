@@ -1,12 +1,13 @@
-import { Fail } from '@theseus/util'
+import { Fail, Is } from '@theseus/util'
 
 /*
     the sim leaves players behind, and every one of them owns a ship that
     `traffic` then returns forever. this sweeps them out by handle.
 
     scope: rows that belong to a player whose handle starts with the
-    prefix. real players never carry it. a sim player is
-    `sim_<seed>_<n>`, so the default prefix catches every run.
+    prefix, or stands in the given list. real players never carry the
+    prefix. a sim player is `sim_<name>`, so the default prefix catches
+    every run.
 
     the write models go for good. the projection rows come back if
     anyone replays the log, because kafka still holds the events - see
@@ -39,20 +40,17 @@ const SWEEP = [
     [ 'player.players',            'pid' ],
 ]
 
-const PIDS  = 'SELECT pid FROM player.players WHERE handle LIKE $1'
+const PIDS  = 'SELECT pid FROM player.players WHERE handle LIKE ANY($1)'
 const SIDS  = `SELECT sid FROM ship.ships WHERE pid IN (${ PIDS })`
 
 /**
  * @param  { import('pg').Pool } pool
- * @param  { string  } prefix - handle prefix, `sim_` by default
+ * @param  { string | string[] } who - a handle prefix, `sim_` by default, or a list of whole handles
  * @param  { boolean } dry    - count the rows, delete nothing
  * @return { Promise<{ table: string, rows: number }[]> }
  */
-export async function sweep(pool, prefix = 'sim_', dry = false) {
-    prefix?.length >= 3 || Fail.raise(
-        `refusing to sweep on prefix "${ prefix }" - 3 characters at least`)
-
-    const like = prefix + '%'
+export async function sweep(pool, who = 'sim_', dry = false) {
+    const like = Is.a(who) ? who.map(literal) : [ prefixOf(who) ]
     const out  = []
 
     /*  one snapshot of the ids, taken before the first delete. reading
@@ -89,4 +87,24 @@ export async function sweep(pool, prefix = 'sim_', dry = false) {
     row.n && out.push({ table: 'projection.event_log', rows: row.n })
 
     return out
+}
+
+/**
+ * @param  { string } prefix
+ * @return { string } a LIKE pattern
+ */
+function prefixOf(prefix) {
+    prefix?.length >= 3 || Fail.raise(
+        `refusing to sweep on prefix "${ prefix }" - 3 characters at least`)
+    return literal(prefix) + '%'
+}
+
+/**
+ * `_` stands for any character in LIKE, so this escapes it.
+ *
+ * @param  { string } text
+ * @return { string }
+ */
+function literal(text) {
+    return text.replace(/[\\%_]/g, '\\$&')
 }

@@ -15,6 +15,7 @@ npm run sim -- --players 20 --minutes 5 --seed 42
 |-------------|---------|---------------------------------------|
 | `--players` | 10      | how many players register and play    |
 | `--pilots`  | 0       | how many of them think with a model   |
+| `--cast`    | -       | who plays: `careful:2,risky:2,dice:5`. it replaces the 2 flags above |
 | `--model`   | `qwen`  | a model in `~/Work/LLMs/models.ini`   |
 | `--llm`     | `http://127.0.0.1:8090` | the llama-server      |
 | `--minutes` | 2       | how long the run lasts                |
