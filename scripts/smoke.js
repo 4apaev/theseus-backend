@@ -1,8 +1,10 @@
 import net from 'node:net'
+import fs  from 'node:fs'
+import { styleText  } from 'node:util'
 
-import { DB, Query } from '@theseus/db'
-import { readEnv, requireEnv } from '@theseus/config'
-import { decodeJson } from '@theseus/util'
+import { DB, Query                         } from '@theseus/db'
+import { readEnv, requireEnv               } from '@theseus/config'
+import { decodeJson                        } from '@theseus/util'
 import { createKafkaClient, createProducer } from '@theseus/kafka'
 
 import {
@@ -34,6 +36,7 @@ import { globalSetup } from './reset-test-db.js'
 */
 
 const say = (...a) => console.log('smoke ⋮', ...a)
+say.err = (...a) => console.error(styleText('red', 'smoke ⋮ FAILED -'), ...a)
 
 // ── infra must be up ─────────────────────────────────────────
 
@@ -49,18 +52,32 @@ const reachable = (host, port) => new Promise(done => {
 const kafkaHost = requireEnv('KAFKA_HOST')
 const kafkaPort = requireEnv('KAFKA_PORT')
 
-for (const [ name, host, port ] of [
-    [ 'kafka'   , kafkaHost, kafkaPort ],
-    [ 'postgres', requireEnv('PG_HOST'), requireEnv('PG_PORT') ],
-]) {
-    if (await reachable(host, port)) {
-        say(`${ name } reachable at ${ host }:${ port }`)
-    }
-    else {
-        console.error(`smoke ⋮ ${ name } unreachable at ${ host }:${ port } - run: npm run infra:up`)
+async function check() {
+
+    if (fs.existsSync(process.cwd() + '/.logs/gateway.pid')) {
+        say.err(`⛔️ dev services are running. run: npm stop.
+
+        smoke uses the same Kafka and the same group names.
+        Kafka splits the messages between the two,
+        so smoke waits for events that never come.`)
         process.exit(1)
     }
+
+    for (const [ name, host, port ] of [
+        [ 'kafka'   , kafkaHost, kafkaPort ],
+        [ 'postgres', requireEnv('PG_HOST'), requireEnv('PG_PORT') ],
+    ]) {
+        if (await reachable(host, port)) {
+            say(`${ name } reachable at ${ host }:${ port }`)
+        }
+        else {
+            say.err(`${ name } unreachable at ${ host }:${ port } - run: npm run infra:up`)
+            process.exit(1)
+        }
+    }
 }
+
+await check()
 
 // ── fresh test db, real client, all four services ─────────────
 
@@ -165,7 +182,7 @@ try {
 }
 catch (e) {
     failed = e
-    console.error('smoke ⋮ FAILED -', e.message)
+    say.err(e.message)
 }
 finally {
     collector.stop()
